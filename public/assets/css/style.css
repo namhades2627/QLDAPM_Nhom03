@@ -3833,6 +3833,46 @@ select {
     font-weight: 700;
 }
 
+.detail-quantity-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.detail-quantity-header h2 {
+    margin: 0;
+}
+
+.detail-max-seats-badge {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    background: #f1f5f9;
+    padding: 3px 9px;
+    border-radius: 12px;
+    border: 1px solid #e2e8f0;
+    transition: all .2s ease;
+}
+
+.detail-max-seats-badge strong {
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.detail-max-seats-badge.is-max-reached {
+    background: #fff7ed;
+    color: #c2410c;
+    border-color: #ffedd5;
+}
+
+.detail-max-seats-badge.is-sold-out {
+    background: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecdd3;
+    font-weight: 600;
+}
+
 .detail-quantity-row {
     display: flex;
     align-items: center;
@@ -3889,6 +3929,9 @@ select {
 .detail-stepper button:disabled {
     opacity: .35;
     cursor: not-allowed;
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #94a3b8;
 }
 
 .detail-stepper output {

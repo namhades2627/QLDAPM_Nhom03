@@ -409,9 +409,33 @@ if (!empty($itineraryWeather)) {
                                 <?php endif; ?>
                             </span>
                         </p>
-                        <div class="detail-booking-divider"></div><h2>Số người</h2>
-                        <div class="detail-quantity-row" data-quantity="adult"><div><strong>Người lớn</strong><small><span data-unit-price><?= number_format($adultPrice, 0, ',', '.') ?> ₫</span> / khách</small></div><div class="detail-stepper"><button type="button" data-step="-1" aria-label="Giảm số người lớn">−</button><output data-count>1</output><button type="button" data-step="1" aria-label="Tăng số người lớn">+</button></div></div>
-                        <div class="detail-quantity-row" data-quantity="child"><div><strong>Trẻ em</strong><small><span data-unit-price><?= number_format($childPrice, 0, ',', '.') ?> ₫</span> / khách</small></div><div class="detail-stepper"><button type="button" data-step="-1" aria-label="Giảm số trẻ em">−</button><output data-count>0</output><button type="button" data-step="1" aria-label="Tăng số trẻ em">+</button></div></div>
+                        <div class="detail-booking-divider"></div>
+                        <div class="detail-quantity-header">
+                            <h2>Số người</h2>
+                            <span class="detail-max-seats-badge<?= $isInitialSoldOut ? ' is-sold-out' : '' ?>" data-max-seats-badge>
+                                <?php if ($isInitialSoldOut): ?>
+                                    Đã hết chỗ
+                                <?php else: ?>
+                                    Tối đa <strong data-max-seats-num><?= (int) $selectedSchedule['seats_left'] ?></strong> chỗ
+                                <?php endif; ?>
+                            </span>
+                        </div>
+                        <div class="detail-quantity-row" data-quantity="adult">
+                            <div><strong>Người lớn</strong><small><span data-unit-price><?= number_format($adultPrice, 0, ',', '.') ?> ₫</span> / khách</small></div>
+                            <div class="detail-stepper">
+                                <button type="button" data-step="-1" aria-label="Giảm số người lớn" disabled>−</button>
+                                <output data-count>1</output>
+                                <button type="button" data-step="1" aria-label="Tăng số người lớn" <?= ($isInitialSoldOut || (int) $selectedSchedule['seats_left'] <= 1) ? 'disabled' : '' ?>>+</button>
+                            </div>
+                        </div>
+                        <div class="detail-quantity-row" data-quantity="child">
+                            <div><strong>Trẻ em</strong><small><span data-unit-price><?= number_format($childPrice, 0, ',', '.') ?> ₫</span> / khách</small></div>
+                            <div class="detail-stepper">
+                                <button type="button" data-step="-1" aria-label="Giảm số trẻ em" disabled>−</button>
+                                <output data-count>0</output>
+                                <button type="button" data-step="1" aria-label="Tăng số trẻ em" <?= ($isInitialSoldOut || (int) $selectedSchedule['seats_left'] <= 1) ? 'disabled' : '' ?>>+</button>
+                            </div>
+                        </div>
                         <div class="detail-booking-divider"></div>
                         <div class="detail-discount"><strong>Ưu đãi theo nhóm</strong><p>5–9 khách: giảm 5% · Từ 10 khách: giảm 10%</p><small>Áp dụng cho cùng một đơn đặt và lịch đi.</small></div>
                         <div class="detail-estimate" aria-live="polite">
@@ -425,7 +449,7 @@ if (!empty($itineraryWeather)) {
                     <?php 
                         $bookUrl = ($isInitialSoldOut || !$selectedSchedule) 
                             ? 'javascript:void(0)' 
-                            : 'index.php?page=booking&amp;type=' . $tourType . '&amp;id=' . $escape($tour['id']) . '&amp;schedule=' . (int) $selectedSchedule['id'];
+                            : 'index.php?page=booking&amp;type=' . $tourType . '&amp;id=' . $escape($tour['id']) . '&amp;schedule=' . (int) $selectedSchedule['id'] . '&amp;adults=1&amp;children=0';
                     ?>
                     <a class="button button-primary detail-book-button<?= ($isInitialSoldOut || !$selectedSchedule) ? ' is-disabled' : '' ?>" 
                        href="<?= $bookUrl ?>" 

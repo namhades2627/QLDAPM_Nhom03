@@ -381,15 +381,34 @@ if (!empty($itineraryWeather)) {
                     <?php if (!$selectedSchedule): ?>
                         <p>Chưa có lịch khởi hành đang mở nhận đặt.</p>
                     <?php else: ?>
+                        <?php $isInitialSoldOut = ((int) ($selectedSchedule['seats_left'] ?? 0) < 1); ?>
                         <div class="detail-date-list" role="radiogroup" aria-label="Chọn lịch khởi hành">
-                            <?php foreach ($tour['schedules'] as $index => $schedule): ?>
-                            <label class="detail-date-option<?= (int) $schedule['seats_left'] < 1 ? ' is-sold-out' : '' ?>">
-                                <input type="radio" name="departure" value="<?= (int) $schedule['id'] ?>" data-date="<?= $escape($schedule['date']) ?>" data-adult-price="<?= $schedule['adult_price'] ?>" data-child-price="<?= $schedule['child_price'] ?>" data-origin="<?= $escape($schedule['origin']) ?>" data-seats-left="<?= (int) $schedule['seats_left'] ?>" <?= ($selectedSchedule && (int) $schedule['id'] === (int) $selectedSchedule['id']) ? 'checked' : '' ?>>
-                                <span><?= date('d/m/Y', strtotime($schedule['date'])) ?><small><?= $escape($schedule['origin']) ?></small><small class="detail-date-seats"><?= (int) $schedule['seats_left'] < 1 ? 'Đã hết chỗ' : 'Còn ' . (int) $schedule['seats_left'] . ' chỗ' ?></small></span>
+                            <?php foreach ($tour['schedules'] as $index => $schedule): 
+                                $isSoldOutItem = ((int) ($schedule['seats_left'] ?? 0) < 1);
+                                $isSelectedItem = ($selectedSchedule && (int) $schedule['id'] === (int) $selectedSchedule['id']);
+                            ?>
+                            <label class="detail-date-option<?= $isSoldOutItem ? ' is-sold-out' : '' ?>" title="<?= $isSoldOutItem ? 'Lịch khởi hành này đã hết chỗ (0 chỗ)' : 'Còn ' . (int) $schedule['seats_left'] . ' chỗ' ?>">
+                                <input type="radio" name="departure" value="<?= (int) $schedule['id'] ?>" data-date="<?= $escape($schedule['date']) ?>" data-adult-price="<?= $schedule['adult_price'] ?>" data-child-price="<?= $schedule['child_price'] ?>" data-origin="<?= $escape($schedule['origin']) ?>" data-seats-left="<?= (int) $schedule['seats_left'] ?>" <?= $isSelectedItem ? 'checked' : '' ?>>
+                                <span>
+                                    <?= date('d/m/Y', strtotime($schedule['date'])) ?>
+                                    <small><?= $escape($schedule['origin']) ?></small>
+                                    <small class="detail-date-seats<?= $isSoldOutItem ? ' is-sold-out' : '' ?>">
+                                        <?= $isSoldOutItem ? 'Đã hết chỗ' : 'Còn ' . (int) $schedule['seats_left'] . ' chỗ' ?>
+                                    </small>
+                                </span>
                             </label>
                             <?php endforeach; ?>
                         </div>
-                        <p class="detail-seat-note">Khởi hành từ <span data-schedule-origin><?= $escape($selectedSchedule['origin']) ?></span>. Còn <span data-schedule-seats><?= (int) $selectedSchedule['seats_left'] ?></span> chỗ cho lịch đang chọn.</p>
+                        <p class="detail-seat-note<?= $isInitialSoldOut ? ' is-sold-out' : '' ?>">
+                            Khởi hành từ <span data-schedule-origin><?= $escape($selectedSchedule['origin']) ?></span>. 
+                            <span data-schedule-seats-text>
+                                <?php if ($isInitialSoldOut): ?>
+                                    <strong class="seat-empty-text">Đã hết chỗ (0 chỗ)</strong> cho lịch đang chọn.
+                                <?php else: ?>
+                                    Còn <span data-schedule-seats><?= (int) $selectedSchedule['seats_left'] ?></span> chỗ cho lịch đang chọn.
+                                <?php endif; ?>
+                            </span>
+                        </p>
                         <div class="detail-booking-divider"></div><h2>Số người</h2>
                         <div class="detail-quantity-row" data-quantity="adult"><div><strong>Người lớn</strong><small><span data-unit-price><?= number_format($adultPrice, 0, ',', '.') ?> ₫</span> / khách</small></div><div class="detail-stepper"><button type="button" data-step="-1" aria-label="Giảm số người lớn">−</button><output data-count>1</output><button type="button" data-step="1" aria-label="Tăng số người lớn">+</button></div></div>
                         <div class="detail-quantity-row" data-quantity="child"><div><strong>Trẻ em</strong><small><span data-unit-price><?= number_format($childPrice, 0, ',', '.') ?> ₫</span> / khách</small></div><div class="detail-stepper"><button type="button" data-step="-1" aria-label="Giảm số trẻ em">−</button><output data-count>0</output><button type="button" data-step="1" aria-label="Tăng số trẻ em">+</button></div></div>
@@ -403,7 +422,23 @@ if (!empty($itineraryWeather)) {
                             <div class="detail-estimate-total"><span>Tổng cộng tạm tính</span><strong data-total><?= number_format($adultPrice, 0, ',', '.') ?> ₫</strong></div>
                         </div>
                     <?php endif; ?>
-                    <a class="button button-primary detail-book-button" href="index.php?page=booking&amp;type=<?= $tourType ?>&amp;id=<?= $escape($tour['id']) ?>&amp;schedule=<?= (int) $selectedSchedule['id'] ?>" data-book-link>Đặt tour ngay</a><p class="detail-static-note">Tổng tiền trên đây chỉ là tạm tính; OnTrip kiểm tra lại số chỗ và đơn giá khi bạn gửi yêu cầu.</p>
+                    <?php 
+                        $bookUrl = ($isInitialSoldOut || !$selectedSchedule) 
+                            ? 'javascript:void(0)' 
+                            : 'index.php?page=booking&amp;type=' . $tourType . '&amp;id=' . $escape($tour['id']) . '&amp;schedule=' . (int) $selectedSchedule['id'];
+                    ?>
+                    <a class="button button-primary detail-book-button<?= ($isInitialSoldOut || !$selectedSchedule) ? ' is-disabled' : '' ?>" 
+                       href="<?= $bookUrl ?>" 
+                       data-book-link
+                       <?= ($isInitialSoldOut || !$selectedSchedule) ? 'aria-disabled="true" tabindex="-1"' : '' ?>
+                       title="<?= ($isInitialSoldOut || !$selectedSchedule) ? 'Lịch khởi hành này đã hết chỗ, vui lòng chọn ngày khác' : 'Đặt tour ngay' ?>"
+                    >
+                        <?= ($isInitialSoldOut || !$selectedSchedule) ? 'Lịch này đã hết chỗ' : 'Đặt tour ngay' ?>
+                    </a>
+                    <p class="detail-sold-out-alert" data-sold-out-alert <?= ($isInitialSoldOut || !$selectedSchedule) ? '' : 'hidden' ?>>
+                        ⚠️ Lịch khởi hành bạn đang chọn hiện <strong>đã hết chỗ</strong>. Vui lòng chọn ngày khởi hành khác còn nhận khách.
+                    </p>
+                    <p class="detail-static-note">Tổng tiền trên đây chỉ là tạm tính; OnTrip kiểm tra lại số chỗ và đơn giá khi bạn gửi yêu cầu.</p>
                 </div>
             </aside>
         </div>

@@ -1378,19 +1378,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
         function renderEstimate() {
             const selected = preview.querySelector('input[name="departure"]:checked');
+            const bookLink = preview.querySelector('[data-book-link]');
+            const seatNote = preview.querySelector('.detail-seat-note');
+            const seatsTextEl = preview.querySelector('[data-schedule-seats-text]');
+            const soldOutAlert = preview.querySelector('[data-sold-out-alert]');
+            let seatsLeft = 0;
+
             if (selected) {
                 adultPrice = Number(selected.dataset.adultPrice);
                 childPrice = Number(selected.dataset.childPrice);
-                preview.querySelector('[data-schedule-origin]').textContent = selected.dataset.origin;
-                const seatsEl = preview.querySelector('[data-schedule-seats]');
-                if (seatsEl && selected.dataset.seatsLeft !== undefined) seatsEl.textContent = selected.dataset.seatsLeft;
-                const bookLink = preview.querySelector('[data-book-link]');
-                if (bookLink && selected.value) bookLink.href = bookLink.href.replace(/schedule=\d*/, `schedule=${selected.value}`);
+                const originEl = preview.querySelector('[data-schedule-origin]');
+                if (originEl) originEl.textContent = selected.dataset.origin || '';
+                seatsLeft = Number(selected.dataset.seatsLeft !== undefined ? selected.dataset.seatsLeft : 0);
+                
+                if (bookLink && selected.value) {
+                    const tourType = document.body.dataset.tourType || '';
+                    const tourId = document.body.dataset.tourId || '';
+                    bookLink.dataset.targetUrl = `index.php?page=booking&type=${encodeURIComponent(tourType)}&id=${encodeURIComponent(tourId)}&schedule=${selected.value}`;
+                }
+
                 if (selected.dataset.date && selected.dataset.date !== lastSelectedDate) {
                     lastSelectedDate = selected.dataset.date;
                     updateWeatherForecast(selected.dataset.date, selected.dataset.origin);
                 }
             }
+
             adultRow.querySelector('[data-unit-price]').textContent = money(adultPrice);
             childRow.querySelector('[data-unit-price]').textContent = money(childPrice);
             const adultTotal = adults * adultPrice;
@@ -1416,6 +1428,73 @@ document.addEventListener('DOMContentLoaded', () => {
             preview.querySelector('[data-discount-rate]').textContent = `(${discountRate}%)`;
             preview.querySelector('[data-discount-amount]').textContent = `−${money(discount)}`;
             preview.querySelector('[data-total]').textContent = money(subtotal - discount);
+
+            // Cập nhật trạng thái số chỗ và tô mờ nút Đặt tour ngay nếu hết chỗ hoặc không đủ chỗ
+            if (bookLink) {
+                if (!selected || seatsLeft < 1) {
+                    // HẾT CHỖ: Tô mờ nút đặt tour ngay
+                    bookLink.classList.add('is-disabled');
+                    bookLink.setAttribute('aria-disabled', 'true');
+                    bookLink.setAttribute('tabindex', '-1');
+                    bookLink.setAttribute('href', 'javascript:void(0)');
+                    bookLink.textContent = 'Lịch này đã hết chỗ';
+                    bookLink.title = 'Lịch khởi hành này đã hết chỗ, vui lòng chọn ngày khác';
+
+                    if (seatNote) seatNote.classList.add('is-sold-out');
+                    if (seatsTextEl) {
+                        seatsTextEl.innerHTML = '<strong class="seat-empty-text">Đã hết chỗ (0 chỗ)</strong> cho lịch đang chọn.';
+                    }
+                    if (soldOutAlert) {
+                        soldOutAlert.hidden = false;
+                        soldOutAlert.innerHTML = '⚠️ Lịch khởi hành bạn đang chọn hiện <strong>đã hết chỗ</strong>. Vui lòng chọn ngày khởi hành khác còn nhận khách.';
+                    }
+                } else if (guests > seatsLeft) {
+                    // CÒN CHỖ NHƯNG SỐ KHÁCH CHỌN VƯỢT QUÁ SỐ CHỖ
+                    bookLink.classList.add('is-disabled');
+                    bookLink.setAttribute('aria-disabled', 'true');
+                    bookLink.setAttribute('tabindex', '-1');
+                    bookLink.setAttribute('href', 'javascript:void(0)');
+                    bookLink.textContent = `Chỉ còn ${seatsLeft} chỗ (Đang chọn ${guests} khách)`;
+                    bookLink.title = `Số lượng khách (${guests}) vượt quá số chỗ còn lại (${seatsLeft})`;
+
+                    if (seatNote) seatNote.classList.remove('is-sold-out');
+                    if (seatsTextEl) {
+                        seatsTextEl.innerHTML = `Còn <span data-schedule-seats>${seatsLeft}</span> chỗ cho lịch đang chọn.`;
+                    }
+                    if (soldOutAlert) {
+                        soldOutAlert.hidden = false;
+                        soldOutAlert.innerHTML = `⚠️ Lịch này chỉ còn <strong>${seatsLeft} chỗ trống</strong>. Quý khách vui lòng giảm số lượng khách để tiếp tục đặt tour.`;
+                    }
+                } else {
+                    // CÒN ĐỦ CHỖ: Nút sáng màu cam nổi bật, click bình thường
+                    bookLink.classList.remove('is-disabled');
+                    bookLink.removeAttribute('aria-disabled');
+                    bookLink.removeAttribute('tabindex');
+                    const targetUrl = bookLink.dataset.targetUrl || (bookLink.href && !bookLink.href.includes('javascript') ? bookLink.href.replace(/schedule=\d*/, `schedule=${selected.value}`) : `index.php?page=booking&schedule=${selected.value}`);
+                    bookLink.setAttribute('href', targetUrl);
+                    bookLink.textContent = 'Đặt tour ngay';
+                    bookLink.title = 'Tiến hành đặt tour';
+
+                    if (seatNote) seatNote.classList.remove('is-sold-out');
+                    if (seatsTextEl) {
+                        seatsTextEl.innerHTML = `Còn <span data-schedule-seats>${seatsLeft}</span> chỗ cho lịch đang chọn.`;
+                    }
+                    if (soldOutAlert) {
+                        soldOutAlert.hidden = true;
+                    }
+                }
+            }
+        }
+
+        const bookLink = preview.querySelector('[data-book-link]');
+        if (bookLink) {
+            bookLink.addEventListener('click', (e) => {
+                if (bookLink.classList.contains('is-disabled') || bookLink.getAttribute('aria-disabled') === 'true') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return false;
+                }
+            });
         }
 
         preview.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {

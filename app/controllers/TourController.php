@@ -506,7 +506,7 @@ class TourController
                 }
             }
 
-            // Tìm lịch khởi hành được chọn: nếu truyền ?date= thì tìm, ngược lại lấy lịch đầu tiên
+            // Tìm lịch khởi hành được chọn: nếu truyền ?date= thì tìm, ngược lại ưu tiên lịch còn chỗ
             $requestedDate = $this->queryString('date');
             if ($requestedDate !== '' && !empty($tour['schedules'])) {
                 foreach ($tour['schedules'] as $schedule) {
@@ -516,8 +516,16 @@ class TourController
                     }
                 }
             }
-            if ($selectedSchedule === null) {
-                $selectedSchedule = $tour['schedules'][0] ?? null;
+            if ($selectedSchedule === null && !empty($tour['schedules'])) {
+                foreach ($tour['schedules'] as $schedule) {
+                    if ((int) ($schedule['seats_left'] ?? 0) > 0) {
+                        $selectedSchedule = $schedule;
+                        break;
+                    }
+                }
+                if ($selectedSchedule === null) {
+                    $selectedSchedule = $tour['schedules'][0] ?? null;
+                }
             }
 
             // Tích hợp ThoiTietModel: Dự báo thời tiết chi tiết theo từng ngày theo ngày bắt đầu đã chọn

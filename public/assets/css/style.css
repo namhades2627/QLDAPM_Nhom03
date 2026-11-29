@@ -3804,6 +3804,35 @@ select {
     outline-offset: 2px;
 }
 
+/* Lịch khởi hành đã hết chỗ */
+.detail-date-option.is-sold-out span {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #64748b;
+}
+
+.detail-date-option.is-sold-out small {
+    color: #94a3b8;
+}
+
+.detail-date-option.is-sold-out .detail-date-seats,
+.detail-date-option .detail-date-seats.is-sold-out {
+    color: #ef4444 !important;
+    font-weight: 600;
+}
+
+.detail-date-option.is-sold-out input:checked+span {
+    border-color: #fca5a5;
+    background: #fff1f2;
+    color: #991b1b;
+    font-weight: 700;
+}
+
+.detail-date-option.is-sold-out input:checked+span .detail-date-seats {
+    color: #dc2626 !important;
+    font-weight: 700;
+}
+
 .detail-quantity-row {
     display: flex;
     align-items: center;
@@ -3935,9 +3964,46 @@ select {
     margin-top: 22px;
 }
 
-.detail-book-button:disabled {
-    opacity: .68;
-    cursor: not-allowed;
+.detail-book-button:disabled,
+.detail-book-button.is-disabled,
+.detail-book-button[aria-disabled="true"] {
+    opacity: .45 !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+    background: #9ca3af !important;
+    background-image: none !important;
+    border-color: #9ca3af !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+    filter: grayscale(80%) !important;
+    transform: none !important;
+    text-decoration: none !important;
+}
+
+.detail-sold-out-alert {
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+    border-radius: 8px;
+    color: #be123c;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: left;
+}
+
+.detail-seat-note.is-sold-out {
+    color: #991b1b;
+    background: #fff1f2;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px dashed #fca5a5;
+    margin-top: 10px;
+}
+
+.seat-empty-text {
+    color: #dc2626;
+    font-weight: 700;
 }
 
 .detail-static-note {

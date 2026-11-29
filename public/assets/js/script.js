@@ -1390,11 +1390,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 const originEl = preview.querySelector('[data-schedule-origin]');
                 if (originEl) originEl.textContent = selected.dataset.origin || '';
                 seatsLeft = Number(selected.dataset.seatsLeft !== undefined ? selected.dataset.seatsLeft : 0);
+
+                // Khống chế số khách không được vượt quá số chỗ của lịch khởi hành
+                if (seatsLeft > 0) {
+                    if (adults + children > seatsLeft) {
+                        adults = Math.max(1, Math.min(adults, seatsLeft));
+                        children = Math.max(0, Math.min(children, seatsLeft - adults));
+                    }
+                } else {
+                    adults = 1;
+                    children = 0;
+                }
                 
                 if (bookLink && selected.value) {
                     const tourType = document.body.dataset.tourType || '';
                     const tourId = document.body.dataset.tourId || '';
-                    bookLink.dataset.targetUrl = `index.php?page=booking&type=${encodeURIComponent(tourType)}&id=${encodeURIComponent(tourId)}&schedule=${selected.value}`;
+                    bookLink.dataset.targetUrl = `index.php?page=booking&type=${encodeURIComponent(tourType)}&id=${encodeURIComponent(tourId)}&schedule=${selected.value}&adults=${adults}&children=${children}`;
                 }
 
                 if (selected.dataset.date && selected.dataset.date !== lastSelectedDate) {
@@ -1412,12 +1423,46 @@ document.addEventListener('DOMContentLoaded', () => {
             const discountRate = guests >= 10 ? 10 : guests >= 5 ? 5 : 0;
             const discount = Math.round(subtotal * discountRate / 100);
 
+            // Cập nhật trạng thái stepper: không cho tăng vượt quá số chỗ còn lại
+            const maxGuestsReached = (adults + children) >= seatsLeft || seatsLeft <= 0;
             adultRow.querySelector('[data-count]').textContent = adults;
             childRow.querySelector('[data-count]').textContent = children;
-            adultRow.querySelector('[data-step="-1"]').disabled = adults <= 1;
-            childRow.querySelector('[data-step="-1"]').disabled = children <= 0;
-            adultRow.querySelector('[data-step="1"]').disabled = adults >= 99;
-            childRow.querySelector('[data-step="1"]').disabled = children >= 99;
+            adultRow.querySelector('[data-step="-1"]').disabled = adults <= 1 || seatsLeft <= 0;
+            childRow.querySelector('[data-step="-1"]').disabled = children <= 0 || seatsLeft <= 0;
+            adultRow.querySelector('[data-step="1"]').disabled = maxGuestsReached || adults >= 99;
+            childRow.querySelector('[data-step="1"]').disabled = maxGuestsReached || children >= 99;
+
+            const adultIncBtn = adultRow.querySelector('[data-step="1"]');
+            const childIncBtn = childRow.querySelector('[data-step="1"]');
+            if (maxGuestsReached) {
+                const limitMsg = seatsLeft <= 0 ? 'Lịch khởi hành này đã hết chỗ' : `Đã đạt giới hạn tối đa ${seatsLeft} chỗ của lịch này`;
+                adultIncBtn.setAttribute('title', limitMsg);
+                childIncBtn.setAttribute('title', limitMsg);
+            } else {
+                adultIncBtn.removeAttribute('title');
+                childIncBtn.removeAttribute('title');
+            }
+
+            // Cập nhật badge hiển thị giới hạn chỗ ở tiêu đề Số người
+            const maxSeatsBadge = preview.querySelector('[data-max-seats-badge]');
+            const maxSeatsNum = preview.querySelector('[data-max-seats-num]');
+            if (maxSeatsNum) maxSeatsNum.textContent = seatsLeft;
+            if (maxSeatsBadge) {
+                if (seatsLeft <= 0) {
+                    maxSeatsBadge.textContent = 'Đã hết chỗ';
+                    maxSeatsBadge.classList.add('is-sold-out');
+                    maxSeatsBadge.classList.remove('is-max-reached');
+                } else if (adults + children >= seatsLeft) {
+                    maxSeatsBadge.innerHTML = `Đã chọn tối đa <strong>${seatsLeft}/${seatsLeft}</strong> chỗ`;
+                    maxSeatsBadge.classList.remove('is-sold-out');
+                    maxSeatsBadge.classList.add('is-max-reached');
+                } else {
+                    maxSeatsBadge.innerHTML = `Tối đa <strong data-max-seats-num>${seatsLeft}</strong> chỗ`;
+                    maxSeatsBadge.classList.remove('is-sold-out');
+                    maxSeatsBadge.classList.remove('is-max-reached');
+                }
+            }
+
             preview.querySelector('[data-adult-count]').textContent = adults;
             preview.querySelector('[data-adult-total]').textContent = money(adultTotal);
             preview.querySelector('[data-child-count]').textContent = children;
@@ -1499,8 +1544,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
         preview.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {
             const step = Number(button.dataset.step);
-            if (button.closest('[data-quantity]').dataset.quantity === 'adult') adults = Math.max(1, Math.min(99, adults + step));
-            else children = Math.max(0, Math.min(99, children + step));
+            const isAdult = button.closest('[data-quantity]').dataset.quantity === 'adult';
+            const selected = preview.querySelector('input[name="departure"]:checked');
+            const seatsLeft = Number(selected?.dataset?.seatsLeft ?? 0);
+
+            if (step > 0) {
+                // Không được chọn số người vượt quá số chỗ của tour
+                if (seatsLeft <= 0 || (adults + children) >= seatsLeft) {
+                    return;
+                }
+                if (isAdult) {
+                    if (adults < 99 && (adults + children) < seatsLeft) adults++;
+                } else {
+                    if (children < 99 && (adults + children) < seatsLeft) children++;
+                }
+            } else if (step < 0) {
+                if (isAdult) adults = Math.max(1, adults - 1);
+                else children = Math.max(0, children - 1);
+            }
             renderEstimate();
         }));
         preview.querySelectorAll('input[name="departure"]').forEach(input => input.addEventListener('change', renderEstimate));

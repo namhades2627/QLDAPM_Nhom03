@@ -162,6 +162,8 @@ class DonDatController
         $promoCode = '';
         $paymentMethod = 'thanh_toan_sau';
         $agreeTerms = false;
+        $reqAdults = $this->queryInteger('adults') ?: 1;
+        $reqChildren = $this->queryInteger('children');
         $participants = [['ho_ten' => $values['ho_ten'], 'loai_khach' => 'nguoi_lon', 'gioi_tinh' => 'nam', 'ngay_sinh' => '', 'cccd' => '', 'ghi_chu' => '']];
         // Lịch khởi hành do trang chi tiết tour truyền sang, biểu mẫu không cho chọn lại.
         $selectedId = $this->queryInteger('schedule');
@@ -305,6 +307,25 @@ class DonDatController
         }
         $selectedId = (int) ($selectedSchedule['id'] ?? 0);
         $notFound = !$schedules;
+
+        // Đồng bộ số lượng người lớn và trẻ em từ trang chi tiết (khống chế không vượt quá số chỗ của lịch)
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' && $selectedSchedule !== null) {
+            $seatsLimit = (int) ($selectedSchedule['seats_left'] ?? 0);
+            if ($seatsLimit > 0) {
+                $targetAdults = max(1, min($reqAdults, $seatsLimit));
+                $targetChildren = max(0, min($reqChildren, $seatsLimit - $targetAdults));
+
+                $participants = [
+                    ['ho_ten' => $values['ho_ten'], 'loai_khach' => 'nguoi_lon', 'gioi_tinh' => 'nam', 'ngay_sinh' => '', 'cccd' => '', 'ghi_chu' => '']
+                ];
+                for ($i = 2; $i <= $targetAdults; $i++) {
+                    $participants[] = ['ho_ten' => '', 'loai_khach' => 'nguoi_lon', 'gioi_tinh' => 'nam', 'ngay_sinh' => '', 'cccd' => '', 'ghi_chu' => ''];
+                }
+                for ($j = 1; $j <= $targetChildren; $j++) {
+                    $participants[] = ['ho_ten' => '', 'loai_khach' => 'tre_em', 'gioi_tinh' => 'nam', 'ngay_sinh' => '', 'cccd' => '', 'ghi_chu' => ''];
+                }
+            }
+        }
         $bookingUrl = 'index.php?page=booking&type=' . $tourType . '&id=' . rawurlencode($code);
         if ($selectedSchedule !== null) {
             $bookingUrl .= '&schedule=' . $selectedId;

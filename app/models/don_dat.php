@@ -620,10 +620,12 @@ class DonDatModel
              VALUES (?, ?, ?, ?, 'thanh_cong')"
         )->execute([$orderId, $method, $amount, $maGiaoDich]);
 
-        // Cập nhật phương thức thanh toán thực tế vào đơn
-        $this->connection->prepare(
-            'UPDATE don_dat_tour SET phuong_thuc_thanh_toan = ?, cap_nhat_luc = CURRENT_TIMESTAMP WHERE id_don_dat = ?'
-        )->execute([$method, $orderId]);
+        // Cập nhật phương thức thanh toán thực tế vào đơn (bỏ qua nếu DB cũ chưa có cột phuong_thuc_thanh_toan)
+        try {
+            $this->connection->prepare(
+                'UPDATE don_dat_tour SET phuong_thuc_thanh_toan = ?, cap_nhat_luc = CURRENT_TIMESTAMP WHERE id_don_dat = ?'
+            )->execute([$method, $orderId]);
+        } catch (Throwable) {}
 
         (new ThongBaoModel($this->connection))->createForOrder($orderId, 'thanh_toan');
         return $maGiaoDich;

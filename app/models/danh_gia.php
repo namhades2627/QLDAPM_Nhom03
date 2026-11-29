@@ -184,7 +184,10 @@ class DanhGiaModel
     {
         $sql = "SELECT 1 FROM don_dat_tour dd
                 JOIN tour t ON t.ma_tour = dd.ma_tour
-                WHERE t.id_tour = ? AND dd.id_tai_khoan = ? AND dd.trang_thai IN ('da_xac_nhan', 'hoan_thanh')
+                WHERE t.id_tour = ? AND dd.id_tai_khoan = ?
+                  AND (dd.trang_thai = 'hoan_thanh' OR (dd.trang_thai = 'da_xac_nhan' AND EXISTS (
+                      SELECT 1 FROM thanh_toan tt WHERE tt.id_don_dat = dd.id_don_dat AND tt.trang_thai = 'thanh_cong'
+                  )))
                 LIMIT 1";
 
         $stmt = $this->connection->prepare($sql);
@@ -199,7 +202,10 @@ class DanhGiaModel
     {
         $sql = "SELECT dd.id_don_dat FROM don_dat_tour dd
                 JOIN tour t ON t.ma_tour = dd.ma_tour
-                WHERE t.id_tour = ? AND dd.id_tai_khoan = ? AND dd.trang_thai IN ('da_xac_nhan', 'hoan_thanh')
+                WHERE t.id_tour = ? AND dd.id_tai_khoan = ?
+                  AND (dd.trang_thai = 'hoan_thanh' OR (dd.trang_thai = 'da_xac_nhan' AND EXISTS (
+                      SELECT 1 FROM thanh_toan tt WHERE tt.id_don_dat = dd.id_don_dat AND tt.trang_thai = 'thanh_cong'
+                  )))
                 ORDER BY dd.tao_luc DESC LIMIT 1";
 
         $stmt = $this->connection->prepare($sql);

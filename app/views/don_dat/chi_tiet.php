@@ -747,7 +747,7 @@ $statusNotes = [
                     </div>
                     <?php endif; ?>
 
-                    <?php if (in_array($order['trang_thai'], ['da_xac_nhan', 'hoan_thanh'], true)): ?>
+                    <?php if (($status === 'da_xac_nhan' && $paid) || $status === 'hoan_thanh'): ?>
                     <div class="order-rate-tour-wrap">
                         <a class="btn-rate-tour-link" href="index.php?page=tour-detail&amp;id=<?= $escape(rawurlencode($order['ma_tour'])) ?>#danh-gia">⭐ Đánh giá tour này</a>
                     </div>

@@ -1403,9 +1403,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 
                 if (bookLink && selected.value) {
-                    const tourType = document.body.dataset.tourType || '';
+                    const tourType = document.body.dataset.tourType || 'domestic';
                     const tourId = document.body.dataset.tourId || '';
-                    bookLink.dataset.targetUrl = `index.php?page=booking&type=${encodeURIComponent(tourType)}&id=${encodeURIComponent(tourId)}&schedule=${selected.value}&adults=${adults}&children=${children}`;
+                    const bookingTargetUrl = `index.php?page=booking&type=${encodeURIComponent(tourType)}&id=${encodeURIComponent(tourId)}&schedule=${encodeURIComponent(selected.value)}&adults=${encodeURIComponent(adults)}&children=${encodeURIComponent(children)}`;
+                    bookLink.dataset.targetUrl = bookingTargetUrl;
+                    if (!bookLink.classList.contains('is-disabled')) {
+                        bookLink.href = bookingTargetUrl;
+                        bookLink.setAttribute('href', bookingTargetUrl);
+                    }
+                    try {
+                        sessionStorage.setItem('ontrip_booking_guests', JSON.stringify({
+                            tourId: tourId,
+                            scheduleId: selected.value,
+                            adults: adults,
+                            children: children
+                        }));
+                    } catch (_) {}
                 }
 
                 if (selected.dataset.date && selected.dataset.date !== lastSelectedDate) {
@@ -1538,6 +1551,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     e.preventDefault();
                     e.stopPropagation();
                     return false;
+                }
+                const selected = preview.querySelector('input[name="departure"]:checked');
+                if (selected && selected.value) {
+                    const tourType = document.body.dataset.tourType || 'domestic';
+                    const tourId = document.body.dataset.tourId || '';
+                    const bookingTargetUrl = `index.php?page=booking&type=${encodeURIComponent(tourType)}&id=${encodeURIComponent(tourId)}&schedule=${encodeURIComponent(selected.value)}&adults=${encodeURIComponent(adults)}&children=${encodeURIComponent(children)}`;
+                    bookLink.href = bookingTargetUrl;
+                    bookLink.setAttribute('href', bookingTargetUrl);
+                    try {
+                        sessionStorage.setItem('ontrip_booking_guests', JSON.stringify({
+                            tourId: tourId,
+                            scheduleId: selected.value,
+                            adults: adults,
+                            children: children
+                        }));
+                    } catch (_) {}
                 }
             });
         }
@@ -2451,8 +2480,59 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        renumber();
-        calculateTotal();
+        // Tự động bung sẵn đủ số lượng Người lớn và Trẻ em lấy từ trang chi tiết tour
+        function autoPopulateParticipantsFromSelection() {
+            const urlParams = new URLSearchParams(window.location.search);
+            let targetAdults = parseInt(urlParams.get('adults'), 10);
+            let targetChildren = parseInt(urlParams.get('children'), 10);
+
+            // Fallback: nếu URL bị mất query param, đọc từ sessionStorage do trang chi tiết tour lưu
+            if (isNaN(targetAdults) && isNaN(targetChildren)) {
+                try {
+                    const saved = JSON.parse(sessionStorage.getItem('ontrip_booking_guests') || '{}');
+                    if (saved && (saved.adults !== undefined || saved.children !== undefined)) {
+                        targetAdults = parseInt(saved.adults, 10);
+                        targetChildren = parseInt(saved.children, 10);
+                    }
+                } catch (_) {}
+            }
+
+            if (isNaN(targetAdults) || targetAdults < 1) targetAdults = 1;
+            if (isNaN(targetChildren) || targetChildren < 0) targetChildren = 0;
+
+            const maxCapacity = parseInt(form.dataset.seatsLeft || '99', 10);
+            if (targetAdults + targetChildren > maxCapacity) {
+                targetAdults = Math.max(1, Math.min(targetAdults, maxCapacity));
+                targetChildren = Math.max(0, maxCapacity - targetAdults);
+            }
+
+            // Đếm số người lớn và trẻ em hiện đang có trong HTML
+            let currentAdults = rows().filter(r => typeOf(r) !== 'tre_em').length;
+            let currentChildren = rows().filter(r => typeOf(r) === 'tre_em').length;
+
+            // Bổ sung người lớn cho đủ targetAdults
+            const adultTemplate = form.querySelector('[data-participant-template="nguoi_lon"]');
+            while (currentAdults < targetAdults && adultTemplate && rows().length < maxCapacity) {
+                list.appendChild(adultTemplate.content.cloneNode(true));
+                currentAdults++;
+            }
+
+            // Bổ sung trẻ em cho đủ targetChildren
+            const childTemplate = form.querySelector('[data-participant-template="tre_em"]');
+            while (currentChildren < targetChildren && childTemplate && rows().length < maxCapacity) {
+                list.appendChild(childTemplate.content.cloneNode(true));
+                currentChildren++;
+            }
+
+            // Dọn dẹp storage sau khi đã nạp
+            try {
+                sessionStorage.removeItem('ontrip_booking_guests');
+            } catch (_) {}
+        }
+
+        autoPopulateParticipantsFromSelection();
+        const initialCounts = renumber();
+        calculateTotal(initialCounts);
     });
 
 // Native details giu chuong thong bao hoat dong khi khong co JavaScript.

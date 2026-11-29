@@ -330,6 +330,12 @@ class DonDatController
         if ($selectedSchedule !== null) {
             $bookingUrl .= '&schedule=' . $selectedId;
         }
+        if ($reqAdults > 1) {
+            $bookingUrl .= '&adults=' . $reqAdults;
+        }
+        if ($reqChildren > 0) {
+            $bookingUrl .= '&children=' . $reqChildren;
+        }
         $loginUrl = 'index.php?page=login&redirect=' . rawurlencode($bookingUrl);
         $registerUrl = 'index.php?page=register&redirect=' . rawurlencode($bookingUrl);
         $adultPrice = $selectedSchedule['adult_price'] ?? 0;

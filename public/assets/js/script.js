@@ -1784,28 +1784,52 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* ===== TÀI KHOẢN: KIỂM TRA FORM TRƯỚC KHI GỬI ===== */
-// Menu tài khoản quản trị: chỉ xử lý đóng/mở giao diện.
+// Popover tin nhắn, thông báo và menu tài khoản trên thanh công cụ quản trị.
 document.addEventListener('DOMContentLoaded', () => {
-    const account = document.querySelector('[data-admin-account]');
-    if (!account) return;
-    const toggle = account.querySelector('[data-admin-account-toggle]');
-    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
-    function setOpen(open) {
-        toggle.setAttribute('aria-expanded', String(open));
-        panel.hidden = !open;
-    }
-    toggle.addEventListener('click', () => setOpen(panel.hidden));
+    const entries = [];
+    document.querySelectorAll('[data-admin-popover], [data-admin-account]').forEach(root => {
+        const toggle = root.querySelector('[data-admin-popover-toggle], [data-admin-account-toggle]');
+        const panelId = toggle?.getAttribute('aria-controls');
+        const panel = panelId ? document.getElementById(panelId) : null;
+        if (!toggle || !panel) return;
+        const setOpen = open => {
+            toggle.setAttribute('aria-expanded', String(open));
+            panel.hidden = !open;
+        };
+        entries.push({ root, toggle, panel, setOpen });
+    });
+    if (!entries.length) return;
+
+    const closeAll = (except = null) => {
+        entries.forEach(entry => {
+            if (entry !== except) entry.setOpen(false);
+        });
+    };
+
+    entries.forEach(entry => {
+        entry.toggle.addEventListener('click', event => {
+            event.stopPropagation();
+            const shouldOpen = entry.panel.hidden;
+            closeAll(entry);
+            entry.setOpen(shouldOpen);
+        });
+        entry.root.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !entry.panel.hidden) {
+                entry.setOpen(false);
+                entry.toggle.focus();
+            }
+        });
+        entry.root.addEventListener('focusout', event => {
+            if (event.relatedTarget && !entry.root.contains(event.relatedTarget)) {
+                entry.setOpen(false);
+            }
+        });
+    });
+
     document.addEventListener('click', event => {
-        if (!account.contains(event.target)) setOpen(false);
-    });
-    account.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !panel.hidden) {
-            setOpen(false);
-            toggle.focus();
+        if (!entries.some(entry => entry.root.contains(event.target))) {
+            closeAll();
         }
-    });
-    account.addEventListener('focusout', event => {
-        if (!account.contains(event.relatedTarget)) setOpen(false);
     });
 });
 

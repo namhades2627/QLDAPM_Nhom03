@@ -112,6 +112,7 @@ class AdminController
         $csrfToken = $_SESSION['csrf_token'];
         $avatarUrl = self::avatarUrl($account['hinh_anh'] ?? null);
         $adminSection = in_array($section, ['profile', 'password', 'accounts', 'customers', 'orders', 'thong_ke', 'danh_muc', 'tours', 'lich_khoi_hanh', 'yeu_cau_tu_van', 'danh_gia'], true) ? $section : 'dashboard';
+        $GLOBALS['adminTopbarData'] = (new AdminModel(getDatabaseConnection()))->getTopbarData();
         if ($adminSection === 'tours') {
             (new AdminTourController())->index($account, $roleName, $csrfToken);
             return;

@@ -121,8 +121,9 @@ $banners = [
                             <?php endforeach; ?>
                         </div>
                     </details>
-                    <div class="search-actions-group" style="display:flex;gap:8px;align-items:center;">
+                    <div class="search-actions-group">
                         <button class="button button-primary search-submit" type="submit"><svg class="icon"><use href="#i-search"/></svg>Tìm tour</button>
+                        <a class="button smart-entry-link" href="index.php?page=smart-search" title="Gợi ý hành trình thông minh theo mùa vụ, thời tiết và lịch giá tốt">✨ Đề xuất thông minh</a>
                     </div>
                 </div>
             </form>

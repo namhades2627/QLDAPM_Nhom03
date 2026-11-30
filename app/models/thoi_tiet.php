@@ -433,6 +433,17 @@ class ThoiTietModel
      */
     private static function fetchLiveForecast(float $lat, float $lon): ?array
     {
+        $cacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . sprintf('ontrip_weather_%.2f_%.2f.json', $lat, $lon);
+        if (is_file($cacheFile)) {
+            $cachedRaw = @file_get_contents($cacheFile);
+            if ($cachedRaw !== false) {
+                $cached = json_decode($cachedRaw, true);
+                if (is_array($cached) && isset($cached['expires_at']) && time() < (int) $cached['expires_at']) {
+                    return is_array($cached['data'] ?? null) ? $cached['data'] : null;
+                }
+            }
+        }
+
         $url = sprintf(
             'https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%%2FBangkok',
             $lat,
@@ -442,7 +453,7 @@ class ThoiTietModel
         $context = stream_context_create([
             'http' => [
                 'method'  => 'GET',
-                'timeout' => 2.5, // 2.5 giây timeout để không làm trễ tải trang
+                'timeout' => 1.2, // Timeout ngắn để không làm trễ tải trang
                 'header'  => "User-Agent: OnTripWeatherClient/1.0\r\n"
             ]
         ]);
@@ -450,10 +461,12 @@ class ThoiTietModel
         try {
             $raw = @file_get_contents($url, false, $context);
             if (!$raw) {
+                @file_put_contents($cacheFile, json_encode(['expires_at' => time() + 600, 'data' => null]));
                 return null;
             }
             $data = json_decode($raw, true);
             if (!isset($data['daily']['time'])) {
+                @file_put_contents($cacheFile, json_encode(['expires_at' => time() + 600, 'data' => null]));
                 return null;
             }
 
@@ -466,8 +479,10 @@ class ThoiTietModel
                     'rain_chance' => (int) ($data['daily']['precipitation_probability_max'][$i] ?? 20),
                 ];
             }
+            @file_put_contents($cacheFile, json_encode(['expires_at' => time() + 10800, 'data' => $dailyMap]));
             return $dailyMap;
         } catch (\Throwable $e) {
+            @file_put_contents($cacheFile, json_encode(['expires_at' => time() + 600, 'data' => null]));
             return null;
         }
     }

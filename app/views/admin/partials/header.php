@@ -10,6 +10,18 @@
 $adminSection = $adminSection ?? 'dashboard';
 $avatarUrl = $avatarUrl ?? '';
 $adminTitle = ['dashboard' => 'Bảng điều khiển', 'orders' => 'Quản lý đơn đặt', 'thong_ke' => 'Thống kê đặt tour', 'accounts' => 'Quản lý tài khoản', 'customers' => 'Quản lý khách hàng', 'danh_muc' => 'Quản lý danh mục', 'tours' => 'Quản lý tour', 'schedules' => 'Lịch khởi hành', 'yeu_cau_tu_van' => 'Yêu cầu tư vấn', 'danh_gia' => 'Quản lý bình luận', 'profile' => 'Hồ sơ cá nhân', 'password' => 'Đổi mật khẩu'][$adminSection] ?? 'Bảng điều khiển';
+$adminTopbar = is_array($GLOBALS['adminTopbarData'] ?? null)
+    ? $GLOBALS['adminTopbarData']
+    : ['messages_count' => 0, 'messages' => [], 'alerts_count' => 0, 'alerts' => []];
+$adminMsgCount = (int) ($adminTopbar['messages_count'] ?? 0);
+$adminAlertCount = (int) ($adminTopbar['alerts_count'] ?? 0);
+$adminTopicNames = [
+    'tu_van_tour' => 'Tư vấn tour',
+    'dat_tour_doan' => 'Tour đoàn',
+    'thanh_toan_ve' => 'Thanh toán & vé',
+    'gop_y_dich_vu' => 'Góp ý dịch vụ',
+];
+$adminMsgStatuses = ['moi' => 'Mới', 'dang_xu_ly' => 'Đang xử lý', 'da_xu_ly' => 'Đã xử lý'];
 $escape = static function ($value): string { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
 ?>
 <!doctype html>
@@ -90,8 +102,66 @@ $escape = static function ($value): string { return htmlspecialchars((string) $v
                 <span>Quản trị <b>/</b> <strong><?= $escape($adminTitle) ?></strong></span>
             </div>
             <div class="admin-topbar-actions">
-                <button class="icon-button admin-toolbar-icon" type="button" aria-label="Tin nhắn" title="Tin nhắn"><svg class="icon"><use href="#a-message"/></svg></button>
-                <button class="icon-button admin-toolbar-icon" type="button" aria-label="Thông báo" title="Thông báo"><svg class="icon"><use href="#a-bell"/></svg></button>
+                <div class="admin-topbar-popover" data-admin-popover>
+                    <button class="icon-button admin-toolbar-icon" type="button" data-admin-popover-toggle aria-label="Tin nhắn tư vấn<?= $adminMsgCount > 0 ? ', ' . $adminMsgCount . ' cần xử lý' : '' ?>" title="Tin nhắn tư vấn" aria-expanded="false" aria-controls="admin-messages-menu">
+                        <svg class="icon" aria-hidden="true"><use href="#a-message"/></svg>
+                        <?php if ($adminMsgCount > 0): ?><span class="admin-toolbar-badge" aria-hidden="true"><?= $adminMsgCount > 99 ? '99+' : $adminMsgCount ?></span><?php endif; ?>
+                    </button>
+                    <div class="admin-topbar-menu" id="admin-messages-menu" role="region" aria-label="Yêu cầu tư vấn gần đây" hidden>
+                        <div class="admin-topbar-menu-head">
+                            <strong>Tin nhắn tư vấn</strong>
+                            <span><?= $adminMsgCount ?> chờ xử lý</span>
+                        </div>
+                        <?php if (empty($adminTopbar['messages'])): ?>
+                            <p class="admin-topbar-empty">Chưa có yêu cầu tư vấn nào.</p>
+                        <?php else: ?>
+                            <div class="admin-topbar-list">
+                                <?php foreach ($adminTopbar['messages'] as $msg): ?>
+                                <a class="admin-topbar-item<?= in_array($msg['trang_thai'], ['moi', 'dang_xu_ly'], true) ? ' is-unread' : '' ?>" href="index.php?action=yeu_cau_tu_van&amp;view=<?= (int) $msg['id_yeu_cau'] ?>">
+                                    <div class="admin-topbar-item-top">
+                                        <strong><?= $escape($msg['ho_ten']) ?></strong>
+                                        <span class="admin-chat-status status-<?= $escape($msg['trang_thai']) ?>"><?= $escape($adminMsgStatuses[$msg['trang_thai']] ?? $msg['trang_thai']) ?></span>
+                                    </div>
+                                    <span class="admin-topbar-topic"><?= $escape($adminTopicNames[$msg['chu_de']] ?? $msg['chu_de']) ?></span>
+                                    <p><?= $escape(mb_strimwidth((string) $msg['noi_dung'], 0, 72, '…', 'UTF-8')) ?></p>
+                                    <time><?= date('d/m/Y H:i', strtotime((string) $msg['cap_nhat_luc'])) ?></time>
+                                </a>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                        <a class="admin-topbar-all" href="index.php?action=yeu_cau_tu_van">Mở hộp thư tư vấn →</a>
+                    </div>
+                </div>
+
+                <div class="admin-topbar-popover" data-admin-popover>
+                    <button class="icon-button admin-toolbar-icon" type="button" data-admin-popover-toggle aria-label="Thông báo vận hành<?= $adminAlertCount > 0 ? ', ' . $adminAlertCount . ' mục cần xử lý' : '' ?>" title="Thông báo" aria-expanded="false" aria-controls="admin-alerts-menu">
+                        <svg class="icon" aria-hidden="true"><use href="#a-bell"/></svg>
+                        <?php if ($adminAlertCount > 0): ?><span class="admin-toolbar-badge" aria-hidden="true"><?= $adminAlertCount > 99 ? '99+' : $adminAlertCount ?></span><?php endif; ?>
+                    </button>
+                    <div class="admin-topbar-menu" id="admin-alerts-menu" role="region" aria-label="Thông báo quản trị" hidden>
+                        <div class="admin-topbar-menu-head">
+                            <strong>Thông báo cần xử lý</strong>
+                            <span><?= $adminAlertCount ?> mục</span>
+                        </div>
+                        <?php if (empty($adminTopbar['alerts'])): ?>
+                            <p class="admin-topbar-empty">Hiện không có đơn chờ duyệt hoặc đánh giá mới chưa phản hồi.</p>
+                        <?php else: ?>
+                            <div class="admin-topbar-list">
+                                <?php foreach ($adminTopbar['alerts'] as $alert): ?>
+                                <a class="admin-topbar-item is-unread" href="<?= $escape($alert['url']) ?>">
+                                    <div class="admin-topbar-item-top">
+                                        <strong><?= $escape($alert['title']) ?></strong>
+                                    </div>
+                                    <p><?= $escape($alert['desc']) ?></p>
+                                    <time><?= date('d/m/Y H:i', strtotime((string) $alert['time'])) ?></time>
+                                </a>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                        <a class="admin-topbar-all" href="index.php?action=orders&amp;status=cho_xac_nhan">Xem đơn chờ xác nhận →</a>
+                    </div>
+                </div>
+
                 <div class="admin-account-dropdown" data-admin-account>
                     <button class="admin-user" type="button" data-admin-account-toggle aria-expanded="false" aria-controls="admin-account-menu" aria-label="Mở menu tài khoản">
                         <span class="admin-avatar"><?php if ($avatarUrl !== ''): ?><img src="<?= $escape($avatarUrl) ?>" alt="Ảnh đại diện"><?php else: ?><svg class="icon"><use href="#a-user"/></svg><?php endif; ?></span>

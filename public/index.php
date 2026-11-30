@@ -9,7 +9,7 @@ session_start([
 if (!isset($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 // Điều hướng trang chủ và các trang tour qua Controller tương ứng.
 $requestedPage = $_GET['page'] ?? '';
-$page = in_array($requestedPage, ['tours', 'tour-detail', 'booking', 'orders', 'profile', 'thong_bao', 'tu_van', 'lien_he', 'contact', 'login', 'register', 'logout', 'admin'], true) ? $requestedPage : 'home';
+$page = in_array($requestedPage, ['tours', 'tour-detail', 'smart-search', 'booking', 'orders', 'profile', 'thong_bao', 'tu_van', 'lien_he', 'contact', 'login', 'register', 'logout', 'admin'], true) ? $requestedPage : 'home';
 if ($page === 'contact') $page = 'lien_he';
 if ($page === 'admin') {
     header('Location: ../admin/', true, 303);
@@ -115,6 +115,8 @@ try {
         $controller = new TourController();
         if ($page === 'tour-detail') {
             $controller->detail();
+        } elseif ($page === 'smart-search') {
+            $controller->smartSearch();
         } else {
             $controller->index();
         }

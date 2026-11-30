@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../models/tour.php';
 require_once __DIR__ . '/../models/thoi_tiet.php';
 require_once __DIR__ . '/../models/danh_gia.php';
+require_once __DIR__ . '/../models/don_dat.php';
 
 /** Nhận tham số URL, gọi Model và truyền dữ liệu vào View. */
 class TourController
@@ -567,5 +568,504 @@ class TourController
             $relatedTours = array_map($this->prepareImage(...), array_slice($relatedTours, 0, 6));
         }
         require __DIR__ . '/../views/tour/detail.php';
+    }
+
+    /** Tra cứu và xếp hạng đề xuất tour thông minh theo đa tiêu chí. */
+    public function smartSearch(): void
+    {
+        $page = 'smart-search';
+        $tourType = $this->queryString('type');
+        if (!in_array($tourType, ['all', 'domestic', 'international'], true)) {
+            $tourType = 'all';
+        }
+
+        $catalogNeeds = $this->model->getNeeds();
+        $destinations = $this->model->getSmartSearchDestinations();
+
+        $rawDate = $this->queryString('date');
+        $selectedDate = '';
+        if ($rawDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate)) {
+            $parsedDate = DateTimeImmutable::createFromFormat('Y-m-d', $rawDate);
+            if ($parsedDate !== false && $parsedDate->format('Y-m-d') === $rawDate) {
+                $selectedDate = $rawDate;
+            }
+        }
+
+        $rawNeeds = is_array($_GET['needs'] ?? null) ? $_GET['needs'] : [];
+        $validNeedCodes = array_keys($catalogNeeds);
+        $selectedNeeds = [];
+        foreach ($rawNeeds as $needCode) {
+            if (is_string($needCode) && in_array($needCode, $validNeedCodes, true) && !in_array($needCode, $selectedNeeds, true)) {
+                $selectedNeeds[] = $needCode;
+            }
+        }
+
+        $rawBudget = filter_var($this->queryString('budget'), FILTER_VALIDATE_INT);
+        $criteria = [
+            'destination_id' => $this->queryInteger('destination', 0, 0, 999999),
+            'date' => $selectedDate,
+            'adults' => $this->queryInteger('adults', 2, 1, 99),
+            'children' => $this->queryInteger('children', 0, 0, 99),
+            'budget' => ($rawBudget !== false && $rawBudget > 0) ? min((int) $rawBudget, 10000000000) : 0,
+            'needs' => $selectedNeeds,
+            'type' => $tourType,
+        ];
+
+        $regionNames = $this->model->getRegions('domestic') + $this->model->getRegions('international');
+        $rawTours = $tourType === 'all'
+            ? array_merge($this->model->getPublishedTours('domestic'), $this->model->getPublishedTours('international'))
+            : $this->model->getPublishedTours($tourType);
+
+        $totalGuests = $criteria['adults'] + $criteria['children'];
+        $selectedDateTs = $selectedDate !== '' ? strtotime($selectedDate) : null;
+        $candidates = [];
+
+        foreach ($rawTours as $tour) {
+            if ($criteria['destination_id'] > 0 && (int) $tour['destination_id'] !== $criteria['destination_id']) {
+                continue;
+            }
+
+            $tour = $this->prepareImage($tour);
+            $tour['region_name'] = $regionNames[$tour['region']] ?? ($tour['type'] === 'domestic' ? 'Trong nước' : 'Quốc tế');
+
+            $openSchedules = array_values(array_filter(
+                $tour['schedules'] ?? [],
+                static fn(array $schedule): bool => (int) ($schedule['seats_left'] ?? 0) >= $totalGuests
+            ));
+            if ($openSchedules === []) {
+                continue;
+            }
+
+            $picked = $this->pickSmartSchedule($openSchedules, $criteria, $selectedDateTs);
+            if ($picked === null) {
+                continue;
+            }
+
+            $schedule = $picked['schedule'];
+            $costData = $picked['cost'];
+            $isExactDate = $selectedDate !== '' && $schedule['date'] === $selectedDate;
+            $dayDiff = $selectedDateTs !== null ? (int) round((strtotime($schedule['date']) - $selectedDateTs) / 86400) : 0;
+
+            $seasonInfo = $this->evaluateSmartSeason((string) ($tour['season'] ?? 'tat_ca'), $schedule['date']);
+            $flexibleSavings = $this->detectFlexibleSavings($openSchedules, $schedule, $costData, $criteria);
+            $matchedNeedCodes = array_values(array_intersect($selectedNeeds, $tour['needs'] ?? []));
+
+            $baseScore = $this->scoreSmartCandidate(
+                $tour,
+                $schedule,
+                $costData,
+                $seasonInfo,
+                $matchedNeedCodes,
+                $criteria,
+                $dayDiff,
+                $flexibleSavings !== null
+            );
+
+            $candidates[] = [
+                'tour' => $tour,
+                'selected_schedule' => [
+                    'id' => (int) $schedule['id'],
+                    'date' => $schedule['date'],
+                    'date_formatted' => ThoiTietModel::formatVietnameseDate($schedule['date']),
+                    'is_exact_date' => $isExactDate,
+                    'day_diff' => $dayDiff,
+                    'origin' => $schedule['origin'],
+                    'capacity' => (int) $schedule['seats_left'],
+                    'adult_price' => (int) $schedule['adult_price'],
+                    'child_price' => (int) $schedule['child_price'],
+                ],
+                'cost' => [
+                    'total_guests' => $costData['so_khach'],
+                    'children' => $costData['so_tre_em'],
+                    'adult_price' => (int) $schedule['adult_price'],
+                    'child_price' => (int) $schedule['child_price'],
+                    'discount_percent' => $costData['muc_giam'],
+                    'original_total' => $costData['tong_goc'],
+                    'final_total' => $costData['tong_thanh_toan'],
+                ],
+                'season' => $seasonInfo,
+                'matched_needs' => $matchedNeedCodes,
+                'flexible_savings' => $flexibleSavings,
+                'score' => $baseScore,
+                'booked_count' => (int) ($tour['booked_count'] ?? 0),
+                'featured' => (int) ($tour['featured'] ?? 0),
+            ];
+        }
+
+        usort($candidates, static function (array $a, array $b): int {
+            return [$b['score'], (int) $b['selected_schedule']['is_exact_date'], $b['booked_count'], $b['featured']]
+                <=> [$a['score'], (int) $a['selected_schedule']['is_exact_date'], $a['booked_count'], $a['featured']];
+        });
+
+        // Giới hạn tra cứu thời tiết ở nhóm ứng viên hàng đầu và tái sử dụng cache theo điểm đến + ngày.
+        $candidates = array_slice($candidates, 0, 12);
+        $weatherCache = [];
+        $recommendations = [];
+
+        foreach ($candidates as $item) {
+            $destName = $item['tour']['destination'];
+            $schedDate = $item['selected_schedule']['date'];
+            $cacheKey = $destName . '|' . $schedDate;
+            if (!isset($weatherCache[$cacheKey])) {
+                $forecast = ThoiTietModel::getItineraryWeather(
+                    [['day' => 1, 'title' => $destName, 'content' => '']],
+                    $schedDate,
+                    $destName
+                );
+                $weatherCache[$cacheKey] = $forecast[0] ?? null;
+            }
+            $dayWeather = $weatherCache[$cacheKey];
+            $weatherAdj = $this->evaluateSmartWeather($dayWeather);
+            $item['weather'] = $weatherAdj['display'];
+            $item['score'] = max(35, min(99, $item['score'] + $weatherAdj['score_delta']));
+            $item['weather_alert'] = $weatherAdj['alert'];
+            $recommendations[] = $item;
+        }
+
+        usort($recommendations, static function (array $a, array $b): int {
+            return [$b['score'], (int) $b['selected_schedule']['is_exact_date'], $b['booked_count'], $a['cost']['final_total'] * -1]
+                <=> [$a['score'], (int) $a['selected_schedule']['is_exact_date'], $a['booked_count'], $b['cost']['final_total'] * -1];
+        });
+
+        foreach ($recommendations as $rank => &$item) {
+            $item['badges'] = $this->buildSmartBadges($rank, $item);
+            $item['explanations'] = $this->buildSmartExplanations($item, $criteria, $catalogNeeds);
+            $item['alerts'] = $this->buildSmartAlerts($item, $criteria, $totalGuests);
+        }
+        unset($item);
+
+        require __DIR__ . '/../views/tour/de_xuat_thong_minh.php';
+    }
+
+    /** Chọn lịch khởi hành tối ưu cho một tour theo ngày và ngân sách. */
+    private function pickSmartSchedule(array $openSchedules, array $criteria, ?int $selectedDateTs): ?array
+    {
+        $scored = [];
+        foreach ($openSchedules as $schedule) {
+            $cost = DonDatModel::calculateTotals(
+                $criteria['adults'],
+                $criteria['children'],
+                (int) $schedule['adult_price'],
+                (int) $schedule['child_price']
+            );
+            if ($criteria['budget'] > 0 && $cost['tong_thanh_toan'] > $criteria['budget']) {
+                continue;
+            }
+            $absDiff = $selectedDateTs !== null
+                ? (int) abs(round((strtotime($schedule['date']) - $selectedDateTs) / 86400))
+                : 0;
+            $scored[] = [
+                'schedule' => $schedule,
+                'cost' => $cost,
+                'abs_diff' => $absDiff,
+            ];
+        }
+
+        if ($scored === []) {
+            return null;
+        }
+
+        usort($scored, static function (array $a, array $b) use ($selectedDateTs): int {
+            if ($selectedDateTs !== null) {
+                return [$a['abs_diff'], $a['cost']['tong_thanh_toan'], $a['schedule']['date']]
+                    <=> [$b['abs_diff'], $b['cost']['tong_thanh_toan'], $b['schedule']['date']];
+            }
+            return [$a['cost']['tong_thanh_toan'], $a['schedule']['date']]
+                <=> [$b['cost']['tong_thanh_toan'], $b['schedule']['date']];
+        });
+
+        return $scored[0];
+    }
+
+    /** Quét lịch cùng tour trong phạm vi ±3 ngày để tìm phương án tiết kiệm hơn. */
+    private function detectFlexibleSavings(array $openSchedules, array $selectedSchedule, array $selectedCost, array $criteria): ?array
+    {
+        $anchorTs = strtotime($selectedSchedule['date']);
+        $totalGuests = max(1, $selectedCost['so_khach']);
+        $best = null;
+
+        foreach ($openSchedules as $alt) {
+            if ((int) $alt['id'] === (int) $selectedSchedule['id']) {
+                continue;
+            }
+            $dayDiff = (int) round((strtotime($alt['date']) - $anchorTs) / 86400);
+            if ($dayDiff === 0 || abs($dayDiff) > 3) {
+                continue;
+            }
+
+            $altCost = DonDatModel::calculateTotals(
+                $criteria['adults'],
+                $criteria['children'],
+                (int) $alt['adult_price'],
+                (int) $alt['child_price']
+            );
+            $savingsAmount = $selectedCost['tong_thanh_toan'] - $altCost['tong_thanh_toan'];
+            if ($savingsAmount <= 0) {
+                continue;
+            }
+            if ($best !== null && $savingsAmount <= $best['savings_amount']) {
+                continue;
+            }
+
+            $diffText = $dayDiff > 0 ? "sau {$dayDiff} ngày" : 'trước ' . abs($dayDiff) . ' ngày';
+            $perAdultDiff = max(
+                (int) $selectedSchedule['adult_price'] - (int) $alt['adult_price'],
+                (int) round($savingsAmount / $totalGuests)
+            );
+            $best = [
+                'date' => $alt['date'],
+                'date_formatted' => ThoiTietModel::formatVietnameseDate($alt['date']),
+                'diff_text' => $diffText,
+                'adult_price' => (int) $alt['adult_price'],
+                'savings_amount' => $savingsAmount,
+                'savings_per_adult' => $perAdultDiff,
+            ];
+        }
+
+        return $best;
+    }
+
+    /** Đánh giá mức độ phù hợp mùa vụ dựa trên mùa tour và tháng khởi hành. */
+    private function evaluateSmartSeason(string $tourSeason, string $departureDate): array
+    {
+        $month = (int) date('n', strtotime($departureDate));
+        $monthSeason = match (true) {
+            $month >= 2 && $month <= 4 => 'xuan',
+            $month >= 5 && $month <= 8 => 'ha',
+            $month >= 9 && $month <= 11 => 'thu',
+            default => 'dong',
+        };
+        $seasonName = TourModel::SEASONS[$tourSeason] ?? 'Quanh năm';
+
+        if ($tourSeason === 'tat_ca') {
+            return [
+                'status' => 'good',
+                'label' => 'Phù hợp quanh năm',
+                'summary' => 'Hành trình vận hành ổn định, thích hợp ghé thăm vào nhiều thời điểm trong năm.',
+                'score' => 14,
+            ];
+        }
+        if ($tourSeason === $monthSeason) {
+            return [
+                'status' => 'ideal',
+                'label' => 'Đúng mùa đẹp nhất (' . $seasonName . ')',
+                'summary' => 'Tháng khởi hành trùng với mùa vụ lý tưởng nhất để trải nghiệm điểm đến này.',
+                'score' => 20,
+            ];
+        }
+
+        $adjacent = [
+            'xuan' => ['dong', 'ha'],
+            'ha' => ['xuan', 'thu'],
+            'thu' => ['ha', 'dong'],
+            'dong' => ['thu', 'xuan'],
+        ];
+        if (in_array($monthSeason, $adjacent[$tourSeason] ?? [], true)) {
+            return [
+                'status' => 'good',
+                'label' => 'Giao mùa dễ chịu (Mùa chuẩn: ' . $seasonName . ')',
+                'summary' => 'Thời điểm chuyển mùa ôn hòa, lượng khách vừa phải và cảnh sắc vẫn nổi bật.',
+                'score' => 11,
+            ];
+        }
+
+        return [
+            'status' => 'neutral',
+            'label' => 'Khác mùa cao điểm (Đẹp nhất: ' . $seasonName . ')',
+            'summary' => 'Khởi hành ngoài mùa chính của tour; bù lại dịch vụ thông thoáng hơn.',
+            'score' => 5,
+        ];
+    }
+
+    /** Tính điểm phù hợp sơ bộ từ 0-99 trước khi cộng/trừ yếu tố thời tiết. */
+    private function scoreSmartCandidate(
+        array $tour,
+        array $schedule,
+        array $costData,
+        array $seasonInfo,
+        array $matchedNeeds,
+        array $criteria,
+        int $dayDiff,
+        bool $hasFlexSavings
+    ): int {
+        $score = 30;
+
+        if ($criteria['date'] === '') {
+            $score += 18;
+        } elseif ($dayDiff === 0) {
+            $score += 24;
+        } elseif (abs($dayDiff) <= 3) {
+            $score += 18;
+        } elseif (abs($dayDiff) <= 7) {
+            $score += 12;
+        } else {
+            $score += 5;
+        }
+
+        $needCount = count($criteria['needs']);
+        if ($needCount === 0) {
+            $score += 14;
+        } else {
+            $ratio = count($matchedNeeds) / $needCount;
+            $score += (int) round($ratio * 24);
+        }
+
+        if ($criteria['budget'] > 0) {
+            $marginRatio = max(0.0, ($criteria['budget'] - $costData['tong_thanh_toan']) / $criteria['budget']);
+            $score += 8 + (int) round(min(10.0, $marginRatio * 20.0));
+        } else {
+            $score += 10;
+        }
+
+        $score += (int) round($seasonInfo['score'] * 0.65);
+
+        if ((int) ($tour['featured'] ?? 0) === 1) {
+            $score += 2;
+        }
+        if ((int) ($tour['booked_count'] ?? 0) >= 10) {
+            $score += 2;
+        }
+        if ($hasFlexSavings) {
+            $score += 2;
+        }
+        if ($costData['muc_giam'] > 0) {
+            $score += 2;
+        }
+
+        return max(35, min(97, $score));
+    }
+
+    /** Chuẩn hóa thông tin thời tiết ngày khởi hành để hiển thị và điều chỉnh điểm. */
+    private function evaluateSmartWeather(?array $dayWeather): array
+    {
+        if ($dayWeather === null) {
+            return [
+                'score_delta' => 0,
+                'alert' => null,
+                'display' => [
+                    'temperature' => '22°C – 29°C',
+                    'condition' => 'Ổn định theo mùa',
+                    'note' => 'Thời tiết nhìn chung thuận lợi cho tham quan ngoài trời (Khí hậu dự báo theo mùa).',
+                ],
+            ];
+        }
+
+        $rain = (int) ($dayWeather['rain'] ?? 20);
+        $tempMin = (int) ($dayWeather['temp_min'] ?? 20);
+        $tempMax = (int) ($dayWeather['temp_max'] ?? 28);
+        $sourceLabel = trim((string) ($dayWeather['source_label'] ?? 'Khí hậu theo mùa'));
+        $advice = trim((string) ($dayWeather['advice'] ?? ''));
+
+        $delta = 0;
+        $alert = null;
+        if ($rain >= 65) {
+            $delta = -4;
+            $alert = 'Khả năng có mưa khá cao (' . $rain . '%) tại ' . ($dayWeather['location'] ?? 'điểm đến') . ', nên chuẩn bị áo mưa gọn và bọc chống nước.';
+        } elseif ($tempMin <= 11) {
+            $delta = -2;
+            $alert = 'Nhiệt độ xuống thấp (' . $tempMin . '°C), lưu ý trang phục giữ ấm cho đoàn.';
+        } elseif ($tempMax >= 35) {
+            $delta = -2;
+            $alert = 'Ban ngày có thể nắng gắt tới ' . $tempMax . '°C, cần chuẩn bị mũ nón và kem chống nắng.';
+        } elseif ($rain <= 30) {
+            $delta = 3;
+        }
+
+        return [
+            'score_delta' => $delta,
+            'alert' => $alert,
+            'display' => [
+                'temperature' => (string) ($dayWeather['temp_range'] ?? "{$tempMin}°C – {$tempMax}°C"),
+                'condition' => (string) ($dayWeather['status'] ?? 'Thuận lợi'),
+                'note' => $advice !== '' ? $advice . ' (' . $sourceLabel . ').' : $sourceLabel,
+            ],
+        ];
+    }
+
+    private function buildSmartBadges(int $rank, array $item): array
+    {
+        $badges = [];
+        if ($rank === 0) {
+            $badges[] = ['type' => 'primary', 'icon' => '🏆', 'label' => 'Đề xuất hàng đầu'];
+        }
+        if ($item['selected_schedule']['is_exact_date']) {
+            $badges[] = ['type' => 'success', 'icon' => '📅', 'label' => 'Đúng ngày khởi hành'];
+        }
+        if ($item['flexible_savings'] !== null) {
+            $badges[] = ['type' => 'info', 'icon' => '💡', 'label' => 'Lịch ±3 ngày tiết kiệm hơn'];
+        }
+        if ($item['season']['status'] === 'ideal') {
+            $badges[] = ['type' => 'success', 'icon' => '🌸', 'label' => 'Đúng mùa đẹp'];
+        }
+        if ($item['cost']['discount_percent'] > 0 && count($badges) < 3) {
+            $badges[] = ['type' => 'primary', 'icon' => '👥', 'label' => 'Ưu đãi nhóm -' . $item['cost']['discount_percent'] . '%'];
+        }
+        return array_slice($badges, 0, 3);
+    }
+
+    private function buildSmartExplanations(array $item, array $criteria, array $catalogNeeds): array
+    {
+        $explanations = [];
+        $schedule = $item['selected_schedule'];
+
+        if ($criteria['date'] !== '') {
+            if ($schedule['is_exact_date']) {
+                $explanations[] = 'Khởi hành đúng ngày ' . $schedule['date_formatted'] . ' và còn đủ ' . $schedule['capacity'] . ' chỗ cho đoàn.';
+            } else {
+                $offset = $schedule['day_diff'] > 0 ? 'sau ' . $schedule['day_diff'] . ' ngày' : 'trước ' . abs($schedule['day_diff']) . ' ngày';
+                $explanations[] = 'Gần nhất với ngày bạn chọn (' . $offset . ': ' . $schedule['date_formatted'] . '), còn ' . $schedule['capacity'] . ' chỗ mở đặt.';
+            }
+        } else {
+            $explanations[] = 'Đề xuất lịch khởi hành tối ưu chi phí nhất vào ' . $schedule['date_formatted'] . ' (còn ' . $schedule['capacity'] . ' chỗ).';
+        }
+
+        if ($criteria['budget'] > 0) {
+            $savedBudget = $criteria['budget'] - $item['cost']['final_total'];
+            $costText = 'Tổng chi phí ' . number_format($item['cost']['final_total'], 0, ',', '.') . ' ₫ nằm trong ngân sách (dư ' . number_format($savedBudget, 0, ',', '.') . ' ₫)';
+            if ($item['cost']['discount_percent'] > 0) {
+                $costText .= ' nhờ đã trừ ưu đãi nhóm ' . $item['cost']['discount_percent'] . '%';
+            }
+            $explanations[] = $costText . '.';
+        } elseif ($item['cost']['discount_percent'] > 0) {
+            $explanations[] = 'Đoàn ' . $item['cost']['total_guests'] . ' khách được tự động giảm ' . $item['cost']['discount_percent'] . '% tổng giá tour.';
+        }
+
+        if (!empty($item['matched_needs'])) {
+            $matchedLabels = array_map(
+                static fn(string $code): string => $catalogNeeds[$code] ?? $code,
+                $item['matched_needs']
+            );
+            $explanations[] = 'Phù hợp trực tiếp với nhu cầu đã chọn: ' . implode(', ', $matchedLabels) . '.';
+        } elseif ($item['booked_count'] > 0) {
+            $explanations[] = 'Hành trình được ưa chuộng với ' . $item['booked_count'] . ' lượt khách đã đặt.';
+        }
+
+        if ($item['season']['status'] === 'ideal') {
+            $explanations[] = $item['season']['label'] . ' kết hợp dự báo thời tiết ' . mb_strtolower($item['weather']['condition'], 'UTF-8') . '.';
+        }
+
+        return $explanations;
+    }
+
+    private function buildSmartAlerts(array $item, array $criteria, int $totalGuests): array
+    {
+        $alerts = [];
+        $seatsLeft = (int) $item['selected_schedule']['capacity'];
+        if ($seatsLeft <= $totalGuests + 4) {
+            $alerts[] = 'Lịch này chỉ còn đúng ' . $seatsLeft . ' chỗ trống; nên giữ chỗ sớm nếu đoàn chốt ngày.';
+        }
+        if ($criteria['date'] !== '' && !$item['selected_schedule']['is_exact_date']) {
+            $alerts[] = 'Chưa có lịch trùng khít ngày ' . date('d/m/Y', strtotime($criteria['date'])) . '; hệ thống đã gợi ý ngày mở đặt gần nhất.';
+        }
+        if (!empty($criteria['needs']) && count($item['matched_needs']) === 0) {
+            $alerts[] = 'Hành trình chưa trùng hết các nhu cầu bạn đánh dấu nhưng đáp ứng tốt điều kiện điểm đến, ngày đi và ngân sách.';
+        }
+        if ($item['season']['status'] === 'neutral') {
+            $alerts[] = $item['season']['label'] . '.';
+        }
+        if (!empty($item['weather_alert'])) {
+            $alerts[] = $item['weather_alert'];
+        }
+        return $alerts;
     }
 }

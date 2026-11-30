@@ -147,6 +147,18 @@ class TourModel
         return $statement->fetchAll();
     }
 
+    /** Danh sách điểm đến còn hoạt động phục vụ trang Tra cứu & đề xuất thông minh. */
+    public function getSmartSearchDestinations(): array
+    {
+        return $this->connection->query(
+            "SELECT d.id_diem_den, d.ten_diem_den, k.loai_tour, k.ten_khu_vuc
+             FROM diem_den d
+             JOIN khu_vuc_tour k ON k.ma_khu_vuc = d.ma_khu_vuc
+             WHERE d.dang_hoat_dong = 1
+             ORDER BY FIELD(k.loai_tour, 'domestic', 'international'), k.thu_tu, d.ten_diem_den"
+        )->fetchAll();
+    }
+
     /** Tạm tính nhóm theo giá lịch đi; dùng chung quy tắc ưu đãi với DonDatModel. */
     public function addGroupEstimates(array $tours, int $adults, int $children): array
     {
